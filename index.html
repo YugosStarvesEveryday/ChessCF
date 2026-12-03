@@ -195,10 +195,145 @@ if(tc&&hist.length>1)clk[p[0]]+=tc.i*1000;tk=Date.now();anim=dragged?null:[i,m.t
 status();hist[hist.length-1].x+=mate?'#':chk?'+':'';if(sk)hist[hist.length-1].st=sk;snd(over?180:chk?700:cap?260:m.cs?430:420);if(sk)setTimeout(()=>snd(90),260);if(net&&!rcv&&!mute)netSend({t:'mv',i,to:m.to,pr:pr||'q',f:toFEN(),ck:{...clk}});render();botMove();firePre();if(typeof autoFlipSoon=='function')autoFlipSoon()}
 function undo(){CL=null;gid++;think=false;if(man){man=null;if(tc&&clk[turn]<=0)clk[turn]=30000;tk=Date.now();status();render();return}
 if(!hist.length)return;const h=hist.pop();B=h.B;turn=h.turn;cr=h.cr;ep=h.ep;half=h.half;last=h.last;capd.length=h.nc;if(h.ck)clk=h.ck;SL=h.SL0||0;if(h.chks)chks=h.chks;if(h.rs)rs=JSON.parse(h.rs);pre=null;dropT=null;tk=Date.now();keys.pop();sel=-1;lg=[];status();render()}
+/*ENGINE*/
+const EN=(()=>{
+const MATE=30000,INF=32000,SZ=1<<20,TM=SZ-1;
+const bd=new Int8Array(120);let side=0,cr=0,ep=0,hash=0,ply=0,nodes=0,stop=0,dl=0,curD=0,rootBest=0,excl=[];const ks=[0,0];
+const N2=[-21,-19,-12,-8,8,12,19,21],DB=[-11,-9,9,11],DR=[-10,-1,1,10],DK=[-11,-10,-9,-1,1,9,10,11];
+const PV=[0,100,320,330,500,900,0],PH=[0,0,1,1,2,4,0];
+let sd=0x9e3779b9|0;const rnd=()=>{sd^=sd<<13;sd^=sd>>>17;sd^=sd<<5;return sd|0};
+const ZP=new Int32Array(16*120).map(()=>rnd()),ZC=new Int32Array(16).map(()=>rnd()),ZE=new Int32Array(120).map(()=>rnd()),ZS=rnd();
+const CM=new Int8Array(120).fill(15);CM[95]=12;CM[98]=14;CM[91]=13;CM[25]=3;CM[28]=11;CM[21]=7;
+const mb=i=>21+(i>>3)*10+(i&7),app=s=>((s-21)/10|0)*8+(s-21)%10;
+function hashAll(){let h=0;for(let r=0;r<8;r++)for(let c=0;c<8;c++){const s=21+r*10+c,p=bd[s];if(p)h^=ZP[p*120+s]}h^=ZC[cr];if(ep)h^=ZE[ep];if(side)h^=ZS;return h}
+function load(B,t,c,e){bd.fill(16);ks[0]=ks[1]=0;for(let i=0;i<64;i++){const s=mb(i),p=B[i];bd[s]=0;if(p){const ty='pnbrqk'.indexOf(p[1])+1,pc=ty+(p[0]=='b'?8:0);bd[s]=pc;if(ty==6)ks[p[0]=='b'?1:0]=s}}
+side=t=='b'?1:0;cr=(c.wK?1:0)|(c.wQ?2:0)|(c.bK?4:0)|(c.bQ?8:0);ep=e>=0?mb(e):0;ply=0;hash=hashAll()}
+function atk(s,by){let t,p;
+if(by==0){if(bd[s+11]==1||bd[s+9]==1)return 1}else if(bd[s-11]==9||bd[s-9]==9)return 1;
+const kn=by?10:2,kg=by?14:6,bi=by?11:3,ro=by?12:4,qu=by?13:5;
+for(let i=0;i<8;i++){if(bd[s+N2[i]]==kn||bd[s+DK[i]]==kg)return 1}
+for(let i=0;i<4;i++){let d=DB[i];t=s+d;while(bd[t]==0)t+=d;p=bd[t];if(p==bi||p==qu)return 1;d=DR[i];t=s+d;while(bd[t]==0)t+=d;p=bd[t];if(p==ro||p==qu)return 1}
+return 0}
+function gen(mv,caps){let n=0;const us=side;
+for(let r=0;r<8;r++)for(let c=0;c<8;c++){const s=21+r*10+c,p=bd[s];if(!p||(p>>3)!=us)continue;const ty=p&7;
+if(ty==1){const up=us?10:-10,st=us?(s>=31&&s<=38):(s>=81&&s<=88),pro=us?s+up>90:s+up<30,t=s+up;
+if(bd[t]==0){if(pro){if(caps)mv[n++]=s|t<<7|5<<18;else for(let q=5;q>=2;q--)mv[n++]=s|t<<7|q<<18}else if(!caps){mv[n++]=s|t<<7;if(st&&bd[t+up]==0)mv[n++]=s|(t+up)<<7|1<<14}}
+for(let k=-1;k<=1;k+=2){const x=s+up+k,q=bd[x];if(q<16&&q&&(q>>3)!=us){if(pro){for(let z=5;z>=2;z--)mv[n++]=s|x<<7|z<<18}else mv[n++]=s|x<<7}else if(ep&&x==ep&&q==0)mv[n++]=s|x<<7|2<<14}}
+else if(ty==2){for(let i=0;i<8;i++){const x=s+N2[i],q=bd[x];if(q==0){if(!caps)mv[n++]=s|x<<7}else if(q<16&&(q>>3)!=us)mv[n++]=s|x<<7}}
+else if(ty==6){for(let i=0;i<8;i++){const x=s+DK[i],q=bd[x];if(q==0){if(!caps)mv[n++]=s|x<<7}else if(q<16&&(q>>3)!=us)mv[n++]=s|x<<7}
+if(!caps){if(us==0&&s==95){if((cr&1)&&bd[96]==0&&bd[97]==0&&!atk(95,1)&&!atk(96,1)&&!atk(97,1))mv[n++]=95|97<<7|3<<14;
+if((cr&2)&&bd[94]==0&&bd[93]==0&&bd[92]==0&&!atk(95,1)&&!atk(94,1)&&!atk(93,1))mv[n++]=95|93<<7|4<<14}
+else if(us==1&&s==25){if((cr&4)&&bd[26]==0&&bd[27]==0&&!atk(25,0)&&!atk(26,0)&&!atk(27,0))mv[n++]=25|27<<7|3<<14;
+if((cr&8)&&bd[24]==0&&bd[23]==0&&bd[22]==0&&!atk(25,0)&&!atk(24,0)&&!atk(23,0))mv[n++]=25|23<<7|4<<14}}}
+else{const a=ty==3?0:(ty==4?4:0),b=ty==3?4:(ty==4?8:8);for(let i=0;i<8;i++){const dirs=ty==3?DB:(ty==4?DR:DK);if(ty!=5&&i>=4)break;const d=dirs[i];let x=s+d;while(bd[x]==0){if(!caps)mv[n++]=s|x<<7;x+=d}const q=bd[x];if(q<16&&(q>>3)!=us)mv[n++]=s|x<<7}}}
+return n}
+const hM=new Int32Array(512),hC=new Int8Array(512),hCr=new Int8Array(512),hEp=new Int16Array(512),hH=new Int32Array(512);
+function make(m){const f=m&127,t=(m>>7)&127,fl=(m>>14)&15,pr=m>>18,p=bd[f],cp=bd[t];
+hM[ply]=m;hC[ply]=cp;hCr[ply]=cr;hEp[ply]=ep;hH[ply]=hash;
+hash^=ZP[p*120+f];if(cp)hash^=ZP[cp*120+t];hash^=ZC[cr];if(ep)hash^=ZE[ep];
+bd[f]=0;const np=pr?(p&8)|pr:p;bd[t]=np;hash^=ZP[np*120+t];ep=0;
+if(fl==1)ep=(f+t)>>1;
+else if(fl==2){const cs=t+(side?-10:10);hC[ply]=bd[cs];hash^=ZP[bd[cs]*120+cs];bd[cs]=0}
+else if(fl==3){const rk=bd[t+1];bd[t+1]=0;bd[t-1]=rk;hash^=ZP[rk*120+t+1]^ZP[rk*120+t-1]}
+else if(fl==4){const rk=bd[t-2];bd[t-2]=0;bd[t+1]=rk;hash^=ZP[rk*120+t-2]^ZP[rk*120+t+1]}
+if((p&7)==6)ks[side]=t;
+cr&=CM[f]&CM[t];hash^=ZC[cr];if(ep)hash^=ZE[ep];side^=1;hash^=ZS;ply++}
+function unmake(){ply--;const m=hM[ply],f=m&127,t=(m>>7)&127,fl=(m>>14)&15,pr=m>>18;side^=1;
+let p=bd[t];if(pr)p=(p&8)|1;bd[f]=p;bd[t]=hC[ply];
+if(fl==2){const cs=t+(side?-10:10);bd[cs]=hC[ply];bd[t]=0}
+else if(fl==3){bd[t+1]=bd[t-1];bd[t-1]=0}else if(fl==4){bd[t-2]=bd[t+1];bd[t+1]=0}
+if((p&7)==6)ks[side]=f;cr=hCr[ply];ep=hEp[ply];hash=hH[ply]}
+function makeNull(){hM[ply]=0;hEp[ply]=ep;hH[ply]=hash;if(ep)hash^=ZE[ep];ep=0;side^=1;hash^=ZS;ply++}
+function unmakeNull(){ply--;side^=1;ep=hEp[ply];hash=hH[ply]}
+const MG=[],EG=[];for(let t=0;t<7;t++){MG.push(new Int16Array(64));EG.push(new Int16Array(64))}
+for(let r=0;r<8;r++)for(let c=0;c<8;c++){const i=r*8+c,k=7-(Math.abs(r-3.5)+Math.abs(c-3.5)),a=6-r;
+MG[1][i]=(r==0||r==7)?0:a*7+(c>=2&&c<=5?a*3:0)+((c==3||c==4)&&(r==3||r==4)?12:0)-(c==0||c==7?6:0);EG[1][i]=(r==0||r==7)?0:a*12;
+MG[2][i]=EG[2][i]=Math.round(k*7)-(r==7?10:0);MG[3][i]=EG[3][i]=Math.round(k*3.5)-(r==7?8:0);
+MG[4][i]=(r==1?12:0)+(c==3||c==4?5:0);EG[4][i]=r==1?8:0;MG[5][i]=Math.round(k*1.5);EG[5][i]=Math.round(k*2);
+MG[6][i]=r==7?(c<=2||c>=6?30:8):(r==6?-5:-25-10*(6-r));EG[6][i]=Math.round(k*9)}
+const wMax=new Int8Array(10),bMin=new Int8Array(10),wc=new Int8Array(10),bc=new Int8Array(10),pl_=new Int16Array(40),rl_=new Int16Array(24),PB=[0,10,15,25,40,65,100,0];
+function evalPos(){let mg=0,eg=0,ph=0,wbs=0,bbs=0,np=0,nr=0;wMax.fill(-1);bMin.fill(99);wc.fill(0);bc.fill(0);
+for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=bd[21+r*10+c];if(!p)continue;const t=p&7,bl=p>>3,i=bl?(r*8+c)^56:r*8+c,v=PV[t];
+if(bl){mg-=v+MG[t][i];eg-=v+EG[t][i]}else{mg+=v+MG[t][i];eg+=v+EG[t][i]}ph+=PH[t];
+if(t==1){pl_[np++]=(bl<<8)|(r<<4)|c;if(bl){bc[c+1]++;if(r<bMin[c+1])bMin[c+1]=r}else{wc[c+1]++;if(r>wMax[c+1])wMax[c+1]=r}}
+else if(t==3){if(bl)bbs++;else wbs++}else if(t==4&&nr<24)rl_[nr++]=(bl<<8)|c}
+let s2=0,e2=0;
+for(let f=1;f<=8;f++){if(wc[f]>1)s2-=10*(wc[f]-1);if(bc[f]>1)s2+=10*(bc[f]-1);if(wc[f]&&!wc[f-1]&&!wc[f+1])s2-=12;if(bc[f]&&!bc[f-1]&&!bc[f+1])s2+=12}
+for(let i=0;i<np;i++){const v=pl_[i],bl=v>>8,r=(v>>4)&15,f=(v&15)+1;
+if(!bl){if(bMin[f-1]>=r&&bMin[f]>=r&&bMin[f+1]>=r){const b=PB[6-r];s2+=b>>1;e2+=b}}
+else if(wMax[f-1]<=r&&wMax[f]<=r&&wMax[f+1]<=r){const b=PB[r-1];s2-=b>>1;e2-=b}}
+for(let i=0;i<nr;i++){const v=rl_[i],bl=v>>8,f=(v&15)+1;if(!bl){if(!wc[f])s2+=bc[f]?8:15}else if(!bc[f])s2-=wc[f]?8:15}
+if(wbs>1){s2+=25;e2+=35}if(bbs>1){s2-=25;e2-=35}
+if(ph>24)ph=24;const sc=(((mg+s2)*ph+(eg+e2)*(24-ph))/24|0)+(side?-8:8);return side?-sc:sc}
+const tk=new Int32Array(SZ),tmv=new Int32Array(SZ),tsc=new Int16Array(SZ),tdp=new Int8Array(SZ),tfl=new Int8Array(SZ);
+const killers=new Int32Array(256),hs=new Int32Array(16*120),path=new Int32Array(256),mvs=[],ords=[];for(let i=0;i<130;i++){mvs.push(new Int32Array(256));ords.push(new Int32Array(256))}
+function ttSave(ix,m,v,d,f,pl){if(v>MATE-300)v+=pl;else if(v<-MATE+300)v-=pl;tk[ix]=hash;tmv[ix]=m;tsc[ix]=v;tdp[ix]=d;tfl[ix]=f}
+function qs(alpha,beta,qd,pl){if((++nodes&2047)==0&&curD>=3&&Date.now()>dl)stop=1;if(stop)return 0;
+const inchk=atk(ks[side],side^1)?1:0;let best=-INF;
+if(!inchk||qd>=2){best=evalPos();if(best>=beta||pl>=120)return best;if(best>alpha)alpha=best}
+const mv=mvs[pl],n=gen(mv,inchk&&qd<2?0:1),sc=ords[pl];let legal=0;
+for(let i=0;i<n;i++){const m=mv[i],t=(m>>7)&127,cp=bd[t];sc[i]=(cp?PV[cp&7]*10-PV[bd[m&127]&7]/10:0)+((m>>18)?800:0)+(((m>>14)&15)==2?1000:0)}
+for(let i=0;i<n;i++){let b=i;for(let j=i+1;j<n;j++)if(sc[j]>sc[b])b=j;if(b!=i){const tm=mv[i];mv[i]=mv[b];mv[b]=tm;const ts=sc[i];sc[i]=sc[b];sc[b]=ts}
+const m=mv[i];make(m);if(atk(ks[side^1],side)){unmake();continue}legal++;
+const v=-qs(-beta,-alpha,qd+1,pl+1);unmake();if(stop)return 0;if(v>best){best=v;if(v>alpha){alpha=v;if(v>=beta)return v}}}
+if(inchk&&!legal)return -(MATE-pl);return best}
+function search(d,alpha,beta,pl,nul){if((++nodes&2047)==0&&curD>=3&&Date.now()>dl)stop=1;if(stop)return 0;
+const pvn=beta-alpha>1,inchk=atk(ks[side],side^1)?1:0;path[pl]=hash;
+if(pl>0)for(let i=pl-2;i>=0;i-=2)if(path[i]==hash)return 0;
+if(inchk)d++;if(d<=0)return qs(alpha,beta,0,pl);if(pl>=118)return evalPos();
+let ttm=0;const ix=hash&TM;
+if(tk[ix]==hash){ttm=tmv[ix];if(!pvn&&pl>0&&tdp[ix]>=d){let v=tsc[ix];const f=tfl[ix];if(v>MATE-300)v-=pl;else if(v<-MATE+300)v+=pl;if(f==0||(f==1&&v>=beta)||(f==2&&v<=alpha))return v}}
+if(!pvn&&nul&&!inchk&&d>=3){let mat=0;for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=bd[21+r*10+c];if(p&&(p>>3)==side&&(p&7)>1&&(p&7)<6)mat++}
+if(mat>0&&evalPos()>=beta){makeNull();const v=-search(d-3,-beta,-beta+1,pl+1,false);unmakeNull();if(stop)return 0;if(v>=beta)return beta}}
+const mv=mvs[pl],n=gen(mv,0),sc=ords[pl];
+for(let i=0;i<n;i++){const m=mv[i],t=(m>>7)&127,cp=bd[t];let v=0;
+if(m==ttm)v=1e7;else if(cp||((m>>14)&15)==2)v=1e6+(cp?PV[cp&7]*10:1000)-PV[bd[m&127]&7]/10;else if(m>>18)v=9e5+(m>>18);else if(m==killers[pl*2])v=8e5;else if(m==killers[pl*2+1])v=7e5;else v=hs[bd[m&127]*120+t];sc[i]=v}
+let best=-INF,bm=0,legal=0;const a0=alpha;
+for(let i=0;i<n;i++){let b=i;for(let j=i+1;j<n;j++)if(sc[j]>sc[b])b=j;if(b!=i){const tm=mv[i];mv[i]=mv[b];mv[b]=tm;const ts=sc[i];sc[i]=sc[b];sc[b]=ts}
+const m=mv[i];if(pl==0&&excl.length&&excl.includes(m))continue;
+const cap=bd[(m>>7)&127]||((m>>14)&15)==2,quiet=!cap&&!(m>>18),pc=bd[m&127],to=(m>>7)&127;
+make(m);if(atk(ks[side^1],side)){unmake();continue}legal++;let v;
+if(legal==1)v=-search(d-1,-beta,-alpha,pl+1,true);
+else{const r=(legal>4&&d>=3&&quiet&&!inchk)?2:1;v=-search(d-r,-alpha-1,-alpha,pl+1,true);if(v>alpha&&(r>1||v<beta))v=-search(d-1,-beta,-alpha,pl+1,true)}
+unmake();if(stop)return 0;
+if(v>best){best=v;bm=m;if(v>alpha){alpha=v;if(pl==0)rootBest=m;
+if(v>=beta){if(quiet){if(killers[pl*2]!=m){killers[pl*2+1]=killers[pl*2];killers[pl*2]=m}hs[pc*120+to]+=d*d}ttSave(ix,m,v,d,1,pl);return v}}}}
+if(!legal)return inchk?-(MATE-pl):0;
+ttSave(ix,bm,best,d,best>a0?0:2,pl);return best}
+function rootSearch(maxD,ms,ex){dl=Date.now()+ms;stop=0;nodes=0;excl=ex||[];let bm=0,bs=0,dd=0;
+for(let d=1;d<=maxD;d++){curD=d;rootBest=0;const s=search(d,-INF,INF,0,false);if(stop)break;if(rootBest){bm=rootBest;bs=s;dd=d}if(Math.abs(s)>MATE-100)break}
+curD=99;return{m:bm,s:bs,d:dd}}
+function legalList(){const mv=new Int32Array(256),n=gen(mv,0),o=[];for(let i=0;i<n;i++){make(mv[i]);if(!atk(ks[side^1],side))o.push(mv[i]);unmake()}return o}
+function perft(d){if(!d)return 1;const mv=new Int32Array(256),n=gen(mv,0);let c=0;for(let i=0;i<n;i++){make(mv[i]);if(!atk(ks[side^1],side))c+=perft(d-1);unmake()}return c}
+function sanMove(tok){tok=tok.replace(/[+#!?]/g,'');const L=legalList();
+if(tok=='O-O'||tok=='O-O-O')return L.find(m=>((m>>14)&15)==(tok=='O-O'?3:4))||0;
+const x=/^([NBRQK])?([a-h])?([1-8])?x?([a-h][1-8])(=?([NBRQ]))?$/.exec(tok);if(!x)return 0;
+const ty=x[1]?'PNBRQK'.indexOf(x[1])+1:1,to=mb('abcdefgh'.indexOf(x[4][0])+(8-x[4][1])*8),pt=x[6]?'PNBRQ'.indexOf(x[6])+1:0;
+const c=L.filter(m=>((m>>7)&127)==to&&(bd[m&127]&7)==ty&&((m>>18)==pt)&&(!x[2]||((m&127)-21)%10=='abcdefgh'.indexOf(x[2]))&&(!x[3]||(((m&127)-21)/10|0)==8-x[3]));return c[0]||0}
+const toApp=m=>({f:app(m&127),t:app((m>>7)&127),p:m>>18});
+return{MATE,load,hash:()=>hash,nodes:()=>nodes,clear(){tk.fill(0);hs.fill(0);killers.fill(0)},bookHash:()=>hash^(ep?ZE[ep]:0),hashAll,perft,legalList,sanMove,make,unmake,evalStatic:evalPos,toApp,mb,app,
+check:()=>atk(ks[side],side^1)?1:0,
+best(depth,ms){const r=rootSearch(depth,ms);return r.m?{...toApp(r.m),s:r.s,d:r.d}:null},
+analyze(depth,ms,pf,pt,ppr){const L=legalList();if(!L.length)return null;const ck=atk(ks[side],side^1)?1:0,e0=evalPos();
+const r=rootSearch(depth,ms*.55),bm=r.m||L[0],s1=r.m?r.s:0,dd=Math.max(1,r.d),f=mb(pf),t=mb(pt),PT={q:5,r:4,b:3,n:2};
+const pmv=L.find(m=>(m&127)==f&&((m>>7)&127)==t&&(!(m>>18)||(m>>18)==(PT[ppr]||5)))||0;
+let ps=s1;const same=pmv==bm;
+if(!same&&pmv){make(pmv);dl=Date.now()+ms*.3;stop=0;curD=3;ps=-search(dd-1,-INF,INF,1,true);
+if(stop){stop=0;curD=99;dl=Date.now()+1e6;ps=-search(Math.max(1,dd-3),-INF,INF,1,true)}unmake();curD=99;stop=0}
+let qsc=0;if(pmv){curD=99;stop=0;dl=Date.now()+1e4;make(pmv);qsc=-qs(-INF,INF,0,1);unmake()}
+let only=false;const w=1/(1+Math.exp(-0.00368208*s1))-0.15;
+if(L.length>1&&Math.abs(s1)<MATE-300&&w>0.01){const T=Math.round(Math.log(w/(1-w))/0.00368208);only=true;dl=Date.now()+ms*.25;stop=0;curD=3;
+for(const m of L){if(m==bm)continue;make(m);const v=-search(dd-1,-T,-T+1,1,true);unmake();if(stop){only=false;break}if(-v>=T){only=false;break}}curD=99}
+return{...Object.fromEntries([['bf',app(bm&127)],['bt',app((bm>>7)&127)]]),bp:bm>>18,b1:s1,ps,same,only,e0,qsc,ck,d:dd}},
+top(n,depth,ms){const out=[],ex=[];for(let k=0;k<n;k++){const r=rootSearch(depth,ms/n,ex);if(!r.m)break;out.push(r);ex.push(r.m)}
+return out.map(r=>{make(r.m);const q=rootSearch(Math.max(1,depth-1),ms/6);unmake();return{...toApp(r.m),s:r.s,rep:q.m?toApp(q.m):null}})}}
+})();
+/*ENDENGINE*/
 /* ===== MOTOR PROPIO + CLASIFICACIÓN DE JUGADAS ===== */
 const V={p:100,n:320,b:330,r:500,q:900,k:0};let D=3;
 let POS,HM,RES,EV,CL,SUM;
-const wp=cp=>1/(1+Math.pow(10,-Math.max(-2000,Math.min(2000,cp))/400));
+const wp=cp=>1/(1+Math.exp(-0.00368208*Math.max(-3000,Math.min(3000,cp))));
+const cv=x=>Math.abs(x)>29000?Math.sign(x)*(1e4-(30000-Math.abs(x))):x;
 function ev(bd,c){let s=0,M=0;for(let i=0;i<64;i++){const p=bd[i];if(p&&p[1]!='p'&&p[1]!='k')M+=V[p[1]]}
 for(let i=0;i<64;i++){const p=bd[i];if(!p)continue;const t=p[1],r=i>>3,f=i&7,w=p[0]=='w',a=w?7-r:r,cd=Math.abs(f-3.5)+Math.abs(r-3.5);let v=V[t];
 if(t=='p')v+=a*7+(f>1&&f<6?a*2:0);else if(t=='n'||t=='b')v+=(7-cd)*5-(a==0?12:0);else if(t=='q')v+=(7-cd)*1.5;else if(t=='r')v+=a==6?20:0;
@@ -232,12 +367,113 @@ const BOOK=[['Apertura de peón de rey','e2e4'],['Apertura de peón de dama','d2
 ['Defensa Tarrasch','d2d4 d7d5 c2c4 e7e6 b1c3 c7c5 c4d5 e6d5 g1f3 b8c6'],['Defensa Semieslava','d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 b1c3 e7e6 e2e3 b8d7'],
 ['Apertura Catalana','d2d4 g8f6 c2c4 e7e6 g2g3 d7d5 f1g2 f8e7 g1f3 e8g8'],['Ataque Indio de Rey','g1f3 g8f6 g2g3 g7g6 f1g2 f8g7 e1g1 e8g8 d2d3 d7d6'],
 ['Apertura Bird','f2f4 d7d5 g1f3 g8f6 e2e3 g7g6'],['Apertura Larsen','b2b3 e7e5 c1b2 b8c6 e2e3 d7d5']];
-const seqOf=n=>hist.slice(0,n).map(h=>h.u).join(' ');
-const inBook=q=>!fen0&&BOOK.some(l=>l[1]==q||l[1].startsWith(q+' '));
-function openName(){if(fen0)return'';const s=hist.map(h=>h.u);let b='',bc=0,bp=99;for(const[n,l]of BOOK){const a=l.split(' ');let c=0;while(c<a.length&&c<s.length&&a[c]==s[c])c++;
-if((c==a.length||c==s.length)&&c>0&&(c>bc||(c==bc&&a.length<bp))){b=n;bc=c;bp=a.length}}return b}
+const BOOK2=[['Apertura de peón de rey','e4'],['Apertura de peón de dama','d4'],['Apertura Inglesa','c4'],['Apertura Réti','Nf3'],['Juego abierto','e4 e5'],
+['Apertura Italiana','e4 e5 Nf3 Nc6 Bc4'],
+['Giuoco Piano','e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O Re1 a6 Bb3 Ba7 h3 h6'],
+['Giuoco Piano: Ataque Møller','e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+ Nc3 Nxe4 O-O Bxc3 d5 Bf6 Re1 Ne7 Rxe4 d6 Bg5 Bxg5 Nxg5 h6'],
+['Gambito Evans','e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4 exd4 O-O Nge7 cxd4 d5 exd5 Nxd5 Ba3'],
+['Defensa de los Dos Caballos','e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Na5 Bb5+ c6 dxc6 bxc6 Be2 h6 Nf3 e4 Ne5 Bd6'],
+['Ataque Fegatello (Hígado frito)','e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7 Kxf7 Qf3+ Ke6 Nc3 Nb4 O-O c6 d4 Kd7'],
+['Apertura Española (Ruy López)','e4 e5 Nf3 Nc6 Bb5'],
+['Ruy López: Variante Morphy','e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3 Nb8 d4 Nbd7 Nbd2 Bb7 Bc2 Re8 Nf1 Bf8 Ng3 g6'],
+['Ruy López: Defensa Berlinesa','e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Nxe4 d4 Nd6 Bxc6 dxc6 dxe5 Nf5 Qxd8+ Kxd8 Nc3 Ke8 h3 h5'],
+['Ruy López: Variante del Cambio','e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O f6 d4 exd4 Nxd4 c5 Nb3 Qxd1 Rxd1 Bg4 f3 Be6'],
+['Ruy López: Ataque Marshall','e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 O-O c3 d5 exd5 Nxd5 Nxe5 Nxe5 Rxe5 c6 d4 Bd6 Re1 Qh4 g3 Qh3'],
+['Ruy López: Defensa Steinitz','e4 e5 Nf3 Nc6 Bb5 d6 d4 Bd7 Nc3 Nf6 O-O Be7 Re1 exd4 Nxd4 O-O Bxc6 bxc6'],
+['Apertura Escocesa','e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6 bxc6 e5 Qe7 Qe2 Nd5 c4 Ba6 b3 g6 Bb2 Bg7'],
+['Gambito Escocés','e4 e5 Nf3 Nc6 d4 exd4 Bc4 Nf6 e5 d5 Bb5 Ne4 Nxd4 Bd7 Bxc6 bxc6'],
+['Defensa Petrov','e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4 d4 d5 Bd3 Nc6 O-O Be7 c4 Nb4 Be2 O-O Nc3 Bf5 a3 Nxc3 bxc3 Nc6'],
+['Defensa Philidor','e4 e5 Nf3 d6 d4 Nf6 Nc3 Nbd7 Bc4 Be7 O-O O-O Re1 c6 a4 exd4 Nxd4 Re8'],
+['Apertura Viena','e4 e5 Nc3 Nf6 f4 d5 fxe5 Nxe4 Nf3 Be7 d4 O-O Bd3 f5 exf6 Bxf6 O-O Nc6'],
+['Apertura de los Cuatro Caballos','e4 e5 Nf3 Nc6 Nc3 Nf6 Bb5 Bb4 O-O O-O d3 d6 Bg5 Bxc3 bxc3 Qe7 Re1 Nd8'],
+['Cuatro Caballos: Variante Escocesa','e4 e5 Nf3 Nc6 Nc3 Nf6 d4 exd4 Nxd4 Bb4 Nxc6 bxc6 Bd3 d5 exd5 cxd5 O-O O-O Bg5 c6'],
+['Gambito de Rey','e4 e5 f4 exf4 Nf3 g5 h4 g4 Ne5 Nf6 Bc4 d5 exd5 Bd6 d4 Nh5'],
+['Contragambito Falkbeer','e4 e5 f4 d5 exd5 e4 d3 Nf6 dxe4 Nxe4 Nf3 Bc5 Qe2 Bf2+'],
+['Gambito de Rey Rehusado','e4 e5 f4 Bc5 Nf3 d6 c3 Nf6 d4 exd4 cxd4 Bb4+ Bd2 Bxd2+ Nbxd2 d5'],
+['Apertura del Alfil','e4 e5 Bc4 Nf6 d3 c6 Nf3 d5 Bb3 Bd6 O-O O-O'],
+['Defensa Siciliana','e4 c5'],['Siciliana abierta','e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3'],
+['Siciliana Najdorf','e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3 e5 Nb3 Be6 f3 Be7 Qd2 O-O O-O-O Nbd7 g4 b5 g5 b4 Ne2 Ne8 f4 a5'],
+['Najdorf: Variante 6.Bg5','e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Bg5 e6 f4 Be7 Qf3 Qc7 O-O-O Nbd7 g4 b5 Bxf6 Nxf6 g5 Nd7 f5 Ne5'],
+['Siciliana Dragón','e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6 Be3 Bg7 f3 O-O Qd2 Nc6 Bc4 Bd7 O-O-O Rc8 Bb3 Ne5 h4 h5 Bg5 Rc5'],
+['Siciliana Scheveningen','e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 e6 Be2 Be7 O-O O-O f4 Nc6 Be3 a6 Kh1 Qc7 a4 Nxd4 Bxd4 b6'],
+['Siciliana Sveshnikov','e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5 Ndb5 d6 Bg5 a6 Na3 b5 Bxf6 gxf6 Nd5 f5 Bd3 Be6 Qh5 Bg7'],
+['Siciliana Clásica (Richter-Rauzer)','e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 d6 Bg5 e6 Qd2 a6 O-O-O Bd7 f4 b5 Nxc6 Bxc6 Bxf6 gxf6'],
+['Siciliana Taimanov','e4 c5 Nf3 e6 d4 cxd4 Nxd4 Nc6 Nc3 Qc7 Be3 a6 Be2 Nf6 O-O Bb4 Na4 Be7 c4 Nxd4 Bxd4 d6'],
+['Siciliana Kan','e4 c5 Nf3 e6 d4 cxd4 Nxd4 a6 Bd3 Bc5 Nb3 Ba7 Qe2 Nc6 Be3 Nge7 Nc3 d6 O-O'],
+['Siciliana Alapin','e4 c5 c3 d5 exd5 Qxd5 d4 Nf6 Nf3 e6 Be2 Nc6 O-O cxd4 cxd4 Be7 Nc3 Qd6'],
+['Siciliana Alapin: 2...Cf6','e4 c5 c3 Nf6 e5 Nd5 d4 cxd4 Nf3 Nc6 cxd4 d6 Bc4 Nb6 Bb5 dxe5 Nxe5 Bd7'],
+['Siciliana cerrada','e4 c5 Nc3 Nc6 g3 g6 Bg2 Bg7 d3 d6 Be3 e6 Qd2 Nge7 Nge2 O-O O-O'],
+['Gambito Smith-Morra','e4 c5 d4 cxd4 c3 dxc3 Nxc3 Nc6 Nf3 d6 Bc4 e6 O-O Nf6 Qe2 Be7 Rd1 e5 h3 O-O'],
+['Siciliana: Ataque Grand Prix','e4 c5 Nc3 Nc6 f4 g6 Nf3 Bg7 Bc4 e6 f5 Nge7 d3 d5 exd5 exd5 Bb5'],
+['Siciliana: Variante Moscú','e4 c5 Nf3 d6 Bb5+ Bd7 Bxd7+ Qxd7 O-O Nf6 Re1 Nc6 c3 e5 d4 cxd4 cxd4 exd4 Nxd4'],
+['Defensa Francesa','e4 e6'],
+['Francesa: Variante del Avance','e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6 Be2 cxd4 cxd4 Nge7 Nc3 Nf5 Na4 Qa5+ Bd2 Qb4 Bc3 Bd7'],
+['Francesa: Winawer','e4 e6 d4 d5 Nc3 Bb4 e5 c5 a3 Bxc3+ bxc3 Ne7 Qg4 Qc7 Qxg7 Rg8 Qxh7 cxd4 Ne2 Nbc6 f4 Bd7 Qd3 dxc3 Nxc3 Ng6'],
+['Francesa Clásica','e4 e6 d4 d5 Nc3 Nf6 Bg5 Be7 e5 Nfd7 Bxe7 Qxe7 f4 O-O Nf3 c5 Qd2 Nc6 O-O-O a6 dxc5 Nxe5'],
+['Francesa: Tarrasch','e4 e6 d4 d5 Nd2 Nf6 e5 Nfd7 Bd3 c5 c3 Nc6 Ne2 cxd4 cxd4 f6 exf6 Nxf6 Nf3 Bd6 O-O O-O'],
+['Francesa: Tarrasch abierta','e4 e6 d4 d5 Nd2 c5 exd5 exd5 Ngf3 Nc6 Bb5 Bd6 dxc5 Bxc5 O-O Nge7 Nb3 Bd6 Nbd4 O-O'],
+['Francesa: Variante del Cambio','e4 e6 d4 d5 exd5 exd5 Nf3 Nf6 Bd3 Bd6 O-O O-O Bg5 Bg4 Nbd2 Nbd7 c3 c6 Qc2 Qc7'],
+['Defensa Caro-Kann','e4 c6'],
+['Caro-Kann Clásica','e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6 Nf3 Nd7 h5 Bh7 Bd3 Bxd3 Qxd3 e6 Bf4 Qa5+ Bd2 Qc7 O-O-O Ngf6'],
+['Caro-Kann: Variante del Avance','e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5 Be3 Nd7 O-O Ne7 c3 Nc6 Nbd2 Qb6 Qb3'],
+['Caro-Kann: Cambio','e4 c6 d4 d5 exd5 cxd5 Bd3 Nc6 c3 Nf6 Bf4 Bg4 Qb3 Qd7 Nd2 e6 Ngf3 Bd6 Bxd6 Qxd6'],
+['Caro-Kann: Ataque Panov','e4 c6 d4 d5 exd5 cxd5 c4 Nf6 Nc3 e6 Nf3 Be7 cxd5 Nxd5 Bd3 Nc6 O-O O-O Re1 Bf6'],
+['Caro-Kann: Dos Caballos','e4 c6 Nc3 d5 Nf3 dxe4 Nxe4 Bg4 h3 Bxf3 Qxf3 e6 d4 Nf6 Bd3 Nbd7 O-O Be7'],
+['Defensa Escandinava','e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6 Bc4 Bf5 Bd2 e6 Nd5 Qd8 Nxf6+ gxf6'],
+['Escandinava: 2...Cf6','e4 d5 exd5 Nf6 d4 Nxd5 Nf3 Bg4 Be2 e6 O-O Be7 c4 Nb6 Nc3 O-O'],
+['Defensa Alekhine','e4 Nf6 e5 Nd5 d4 d6 Nf3 Bg4 Be2 e6 O-O Be7 h3 Bh5 c4 Nb6 Nc3 O-O Be3 d5'],
+['Defensa Pirc','e4 d6 d4 Nf6 Nc3 g6 Nf3 Bg7 Be2 O-O O-O c6 a4 Nbd7 Re1 e5 Bf1 Re8'],
+['Pirc: Ataque Austríaco','e4 d6 d4 Nf6 Nc3 g6 f4 Bg7 Nf3 O-O Bd3 Na6 O-O c5 d5 Qb6 Kh1 Bg4'],
+['Defensa Moderna','e4 g6 d4 Bg7 Nc3 d6 Be3 a6 Qd2 b5 f3 Nd7 Bd3 Bb7 Nge2 Ngf6'],
+['Defensa Nimzowitsch','e4 Nc6 d4 d5 e5 Bf5 Nf3 e6 Be2 Nge7 O-O Ng6 c3 Be7'],
+['Gambito de Dama','d4 d5 c4'],
+['Gambito de Dama Rehusado','d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 Nbd7 Rc1 c6 Bd3 dxc4 Bxc4 Nd5 Bxe7 Qxe7 O-O Nxc3 Rxc3 e5'],
+['GDR: orden con Cf3','d4 d5 c4 e6 Nf3 Nf6 Nc3 Be7 Bg5 O-O e3 Nbd7 Rc1 c6 Bd3 dxc4 Bxc4 Nd5'],
+['GDR: Variante del Cambio','d4 d5 c4 e6 Nc3 Nf6 cxd5 exd5 Bg5 Be7 e3 O-O Bd3 Nbd7 Nge2 Re8 O-O Nf8 Qc2 c6'],
+['Gambito de Dama Aceptado','d4 d5 c4 dxc4 Nf3 Nf6 e3 e6 Bxc4 c5 O-O a6 Qe2 b5 Bb3 Bb7 Rd1 Nbd7 Nc3 Qb6'],
+['Defensa Eslava','d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4 a4 Bf5 e3 e6 Bxc4 Bb4 O-O Nbd7 Qe2 Bg6 e4 O-O Bd3 Bh5'],
+['Defensa Semieslava','d4 d5 c4 c6 Nf3 Nf6 Nc3 e6 e3 Nbd7 Bd3 dxc4 Bxc4 b5 Bd3 a6 e4 c5 e5 cxd4 Nxb5 axb5 Bxb5 Bb7'],
+['Defensa Tarrasch','d4 d5 c4 e6 Nc3 c5 cxd5 exd5 Nf3 Nc6 g3 Nf6 Bg2 Be7 O-O O-O Bg5 cxd4 Nxd4 h6 Be3 Re8'],
+['Apertura Catalana','d4 Nf6 c4 e6 g3 d5 Bg2 Be7 Nf3 O-O O-O dxc4 Qc2 a6 a4 Bd7 Qxc4 Bc6'],
+['Defensa India de Rey','d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 O-O Nc6 d5 Ne7 Ne1 Nd7 Be3 f5 f3 f4 Bf2 g5'],
+['India de Rey: Sämisch','d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f3 O-O Be3 e5 d5 Nh5 Qd2 f5 O-O-O Na6'],
+['India de Rey: Fianchetto','d4 Nf6 c4 g6 g3 Bg7 Bg2 O-O Nc3 d6 Nf3 Nbd7 O-O e5 e4 c6 h3 Qb6'],
+['Defensa Nimzoindia','d4 Nf6 c4 e6 Nc3 Bb4 e3 O-O Bd3 d5 Nf3 c5 O-O Nc6 a3 Bxc3 bxc3 dxc4 Bxc4 Qc7 Bd3 e5'],
+['Nimzoindia: Variante Capablanca','d4 Nf6 c4 e6 Nc3 Bb4 Qc2 d5 a3 Bxc3+ Qxc3 Nc6 Nf3 dxc4 Qxc4 O-O'],
+['India de Dama','d4 Nf6 c4 e6 Nf3 b6 g3 Bb7 Bg2 Be7 O-O O-O Nc3 Ne4 Qc2 Nxc3 Qxc3 c5 dxc5 bxc5'],
+['Defensa Bogoindia','d4 Nf6 c4 e6 Nf3 Bb4+ Bd2 Qe7 g3 Nc6 Nc3 Bxc3 Bxc3 Ne4'],
+['Defensa Grünfeld','d4 Nf6 c4 g6 Nc3 d5 cxd5 Nxd5 e4 Nxc3 bxc3 Bg7 Nf3 c5 Rb1 O-O Be2 cxd4 cxd4 Qa5+ Bd2 Qxa2 O-O Bg4'],
+['Defensa Benoni','d4 Nf6 c4 c5 d5 e6 Nc3 exd5 cxd5 d6 e4 g6 Nf3 Bg7 Be2 O-O O-O Re8 Nd2 Na6 f3 Nc7 a4 b6'],
+['Gambito Benko','d4 Nf6 c4 c5 d5 b5 cxb5 a6 bxa6 Bxa6 Nc3 d6 e4 Bxf1 Kxf1 g6 g3 Bg7 Kg2 O-O Nf3 Nbd7'],
+['Gambito Budapest','d4 Nf6 c4 e5 dxe5 Ng4 Bf4 Nc6 Nf3 Bb4+ Nbd2 Qe7 e3 Ngxe5 Nxe5 Nxe5'],
+['Defensa Holandesa','d4 f5 g3 Nf6 Bg2 e6 Nf3 Be7 O-O O-O c4 d6 Nc3 Qe8'],
+['Holandesa: Stonewall','d4 f5 g3 Nf6 Bg2 e6 Nf3 d5 O-O Bd6 c4 c6 Nc3 O-O Qc2 Qe8 Bg5 Nbd7'],
+['Sistema Londres','d4 d5 Nf3 Nf6 Bf4 e6 e3 c5 c3 Nc6 Nbd2 Bd6 Bg3 O-O Bd3 b6 Ne5 Bb7 f4 Qc7'],
+['Sistema Londres: orden con ...Cf6','d4 Nf6 Nf3 g6 Bf4 Bg7 e3 d6 h3 O-O Be2 Nbd7 O-O b6'],
+['Ataque Trompowsky','d4 Nf6 Bg5 Ne4 Bf4 c5 f3 Qa5+ c3 Nf6 d5 Qb6 Qd2'],
+['Sistema Colle','d4 d5 Nf3 Nf6 e3 e6 Bd3 c5 b3 Nc6 O-O Bd6 Bb2 O-O Nbd2 Qe7 dxc5 Bxc5 Qe2 a6'],
+['Inglesa: Siciliana invertida','c4 e5 Nc3 Nf6 Nf3 Nc6 g3 d5 cxd5 Nxd5 Bg2 Nb6 O-O Be7 d3 O-O Be3 Be6'],
+['Inglesa simétrica','c4 c5 Nf3 Nf6 Nc3 Nc6 g3 g6 Bg2 Bg7 O-O O-O d4 cxd4 Nxd4 Nxd4 Qxd4 d6'],
+['Réti: Sistema Catalán','Nf3 d5 c4 e6 g3 Nf6 Bg2 Be7 O-O O-O b3 c5 Bb2 Nc6 e3 b6'],
+['Réti: Sistema del Rey','Nf3 d5 g3 Nf6 Bg2 e6 O-O Be7 d3 O-O Nbd2 c5 e4 Nc6 Re1 b5'],
+['Ataque Indio de Rey','Nf3 Nf6 g3 g6 Bg2 Bg7 O-O O-O d3 d6 Nbd2 e5 e4 Nc6 Re1 Re8 c3 a5 Qc2 Rb8'],
+['Apertura Bird','f4 d5 Nf3 Nf6 e3 g6 Be2 Bg7 O-O O-O d3 c5 Qe1 Nc6'],
+['Apertura Larsen','b3 e5 Bb2 Nc6 e3 d5 Bb5 Bd6 Ne2 Nge7 O-O O-O d4 exd4 exd4'],
+['Zukertort: Siciliana invertida','Nf3 c5 g3 Nc6 Bg2 g6 O-O Bg7 c4 e5 Nc3 Nge7 d3 O-O']];
+const BK={set:new Set(),name:new Map(),next:new Map(),ok:false,errs:[]};
+const bookH=P=>{EN.load(P.B,P.turn,P.cr,P.ep);return EN.bookHash()};
+function bookBuild(){if(BK.ok)return;BK.ok=true;const st=Array(64).fill(null),o='rnbqkbnr',U={q:5,r:4,b:3,n:2};for(let i=0;i<8;i++){st[i]='b'+o[i];st[8+i]='bp';st[48+i]='wp';st[56+i]='w'+o[i]}
+const add=(name,toks,uci)=>{EN.load(st,'w',{wK:1,wQ:1,bK:1,bQ:1},-1);let h=EN.bookHash();
+for(const tk of toks){let m=0;if(uci){const f=EN.mb('abcdefgh'.indexOf(tk[0])+(8-tk[1])*8),t=EN.mb('abcdefgh'.indexOf(tk[2])+(8-tk[3])*8);m=EN.legalList().find(x=>(x&127)==f&&((x>>7)&127)==t&&(!(x>>18)||(x>>18)==(U[tk[4]]||5)))||0}else m=EN.sanMove(tk);
+if(!m){BK.errs.push(name+' @'+tk);break}const a=EN.toApp(m),us=sqn(a.f)+sqn(a.t)+(a.p?'nbrq'[a.p-2]:'');EN.make(m);const h2=EN.bookHash();
+if(!BK.next.has(h))BK.next.set(h,new Map());BK.next.get(h).set(us,h2);BK.set.add(h2);if(name&&!BK.name.has(h2))BK.name.set(h2,name);h=h2}};
+for(const[n,l]of BOOK2)add(n,l.split(' '),false);for(const[n,l]of BOOK)add(n,l.split(' '),true)}
+const bookPos=P=>{bookBuild();return BK.set.has(bookH(P))};
+const finalPos=()=>RV&&POS?POS[POS.length-1]:{B,turn,cr,ep};
+function openName(){if(fen0||storm)return '';bookBuild();let last='';const n=hist.length;
+for(let j=1;j<=n;j++){const h=bookH(j==n?finalPos():hist[j]);if(!BK.set.has(h))break;const nm=BK.name.get(h);if(nm)last=nm}return last}
 function buildPos(){POS=hist.map(h=>({B:h.B,turn:h.turn,cr:h.cr,ep:h.ep,last:h.last}));POS.push({B,turn,cr,ep,last});HM=hist.map(h=>h.mv);RES=[]}
-function analyzeStep(j){const P=POS[j],[pi,pm,pp]=HM[j];B=P.B;turn=P.turn;cr=P.cr;ep=P.ep;
+function analyzeStepOld(j){const P=POS[j],[pi,pm,pp]=HM[j];B=P.B;turn=P.turn;cr=P.cr;ep=P.ep;
 const c=turn,o=c=='w'?'b':'w',e0=ev(B,c),ck=inCheck(B,c),ms=[];
 for(let i=0;i<64;i++)if(B[i]&&B[i][0]==c)for(const m of legal(i))ms.push({i,m,s:B[m.to]?V[B[m.to][1]]*10-V[B[i][1]]+1000:m.pr?900:0});
 ms.sort((a,b)=>b.s-a.s);const se=ep;ep=-1;let b1=-1e5,b2=-1e5,bm=null;
@@ -245,22 +481,34 @@ for(const r of ms){const s=-ab(apply(B,r.i,r.m,'q'),o,D,-1e5,-b2,1);if(s>b1){b2=
 const nb=apply(B,pi,pm,pp),same=bm.i==pi&&bm.m.to==pm.to&&(!pm.pr||pp=='q');
 const ps=same?b1:-ab(nb,o,D,-1e5,1e5,1),qsc=-qs(nb,o,-1e5,1e5);ep=se;
 RES[j]={b1,b2:ms.length>1?b2:null,ps,qsc,e0,ck,same,bsan:san(bm.i,bm.m,'q'),bf:bm.i,bt:bm.m.to}}
-function finalize(){const n=HM.length,cnt={w:{},b:{}},ac={w:[],b:[]};CL=[];EV=[RES[0].b1];let pl=0;
+const AD={2:{d:6,t:150},3:{d:12,t:450},4:{d:16,t:1100}};
+function analyzeStep(j){if(v960){analyzeStepOld(j);const R=RES[j];R.only=R.b2!=null&&wp(R.b1)-wp(R.b2)>=.15;return}
+const P=POS[j],[pi,pm,pp]=HM[j],q=AD[D]||AD[3];if(j==0)EN.clear();EN.load(P.B,P.turn,P.cr,P.ep);
+const r=EN.analyze(q.d,q.t,pi,pm.to,pp);B=P.B;turn=P.turn;cr=P.cr;ep=P.ep;
+const bm=legal(r.bf).find(x=>x.to==r.bt);
+RES[j]={b1:cv(r.b1),ps:cv(r.ps),qsc:cv(r.qsc),e0:r.e0,ck:!!r.ck,same:r.same,only:r.only,bsan:bm?san(r.bf,bm,'q'):'?',bf:r.bf,bt:r.bt,d:r.d}}
+function finalize(){bookBuild();const n=HM.length,cnt={w:{},b:{}},acc={w:[],b:[]},wts={w:[],b:[]};CL=[];EV=[RES[0].b1];
+for(let j=0;j<n;j++){const R=RES[j];EV.push(POS[j].turn=='w'?R.ps:-R.ps)}
+const Wp=EV.map(v=>wp(v)*100),ws=Math.max(2,Math.min(8,Math.floor((n+1)/10))),sdv=a=>{const m=a.reduce((x,y)=>x+y,0)/a.length;return Math.sqrt(a.reduce((x,y)=>x+(y-m)*(y-m),0)/a.length)};
+let pl=0,inb=!fen0&&!storm&&vr!='zh';
 for(let j=0;j<n;j++){const R=RES[j],P=POS[j],c=P.turn,wb=wp(R.b1),wq=wp(R.ps),loss=Math.max(0,wb-wq),to=HM[j][1].to;let cl;
-if(inBook(seqOf(j+1)))cl='book';
-else{cl=(R.same||loss<=.001)?'best':loss<=.02?'excellent':loss<=.05?'good':loss<=.1?'inaccuracy':loss<=.2?'mistake':'blunder';
+if(inb&&bookPos(POS[j+1]))cl='book';
+else{inb=false;cl=(R.same||loss<=.004)?'best':loss<=.02?'excellent':loss<=.05?'good':loss<=.1?'inaccuracy':loss<=.2?'mistake':'blunder';
 if((cl=='inaccuracy'||cl=='mistake')&&pl>=.1&&wb>=.6)cl='miss';
-if((cl=='best'||cl=='excellent')&&R.qsc<=R.e0-250&&wq>=.45&&wb<.97)cl='brilliant';
-else if(cl=='best'&&R.b2!=null&&!R.ck&&Math.abs(R.b1)<9000&&wb-wp(R.b2)>=.15&&wb<.92&&!(P.last&&P.last[1]==to&&P.B[to]))cl='great'}
+if((cl=='best'||cl=='excellent')&&R.qsc<=R.e0-250&&wq>=.45&&(wb<.97||Math.abs(R.b1)>9000))cl='brilliant';
+else if(cl=='best'&&R.only&&!R.ck&&Math.abs(R.b1)<9000&&wb<.92&&!(P.last&&P.last[1]==to&&P.B[to]))cl='great'}
 pl=loss;CL.push(cl);cnt[c][cl]=(cnt[c][cl]||0)+1;
-ac[c].push(Math.max(0,Math.min(100,103.1668*Math.exp(-4.354*loss)-3.1669)));EV.push(c=='w'?R.ps:-R.ps)}
-const av=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length*10)/10:null,rt=a=>a==null?null:Math.round((a<20?200:200+(a-20)*(a-20)*.28)/10)*10;
-SUM={cnt,acc:{w:av(ac.w),b:av(ac.b)},open:openName()};SUM.rt={w:rt(SUM.acc.w),b:rt(SUM.acc.b)}}
+acc[c].push(Math.max(0,Math.min(100,103.1668*Math.exp(-0.04354*(wb-wq)*100)-3.1669+1)));wts[c].push(Math.max(.5,Math.min(12,sdv(Wp.slice(j,j+ws+1)))))}
+const agg=c=>{const a=acc[c],w=wts[c];if(!a.length)return null;let sw=0,sa=0,hs=0;for(let i=0;i<a.length;i++){sa+=a[i]*w[i];sw+=w[i];hs+=1/Math.max(a[i],1)}return Math.round(((sa/sw)+(a.length/hs))/2*10)/10};
+const rt=a=>{if(a==null)return null;const Q=[[0,100],[40,150],[55,300],[65,600],[75,950],[85,1400],[92.8,1700],[96,2000],[98,2400],[100,2900]];for(let i=1;i<Q.length;i++)if(a<=Q[i][0])return Math.round((Q[i-1][1]+(Q[i][1]-Q[i-1][1])*(a-Q[i-1][0])/(Q[i][0]-Q[i-1][0]))/10)*10;return 2900};
+SUM={cnt,acc:{w:agg('w'),b:agg('b')},open:openName()};SUM.rt={w:rt(SUM.acc.w),b:rt(SUM.acc.b)}}
 /* ===== BOT, FEN y PGN ===== */
 const LV=[[1,300,400],[1,150,700],[2,100,1000],[2,50,1300],[3,60,1500],[3,25,1700],[4,15,2000],[4,0,2200]];
-function botPick(){SW=stormW();const[d,nz]=LV[lvl],o=turn=='w'?'b':'w',se=ep,ms=[];
+function botPickOld(){SW=stormW();const[d,nz]=LV[lvl],o=turn=='w'?'b':'w',se=ep,ms=[];
 for(let i=0;i<64;i++)if(B[i]&&B[i][0]==turn)for(const m of legal(i))ms.push({i,m});
 ep=-1;let bs=-1e9,bm=null;for(const r of ms){const sc=-ab(apply(B,r.i,r.m,'q'),o,d-1,-1e5,1e5,1)+Math.random()*nz;if(sc>bs){bs=sc;bm=r}}ep=se;SW=0;return bm}
+function botPick(){if(storm||vr!='std'||lvl<4)return botPickOld();EN.load(B,turn,cr,ep);
+const q=[0,0,0,0,{d:5,t:120},{d:6,t:250},{d:7,t:500},{d:9,t:900}][lvl],r=EN.best(q.d,q.t);if(!r)return botPickOld();const m=legal(r.f).find(x=>x.to==r.t);return m?{i:r.f,m}:botPickOld()}
 function botMove(){if(!bot||over||turn!=bot||think||RV||AN)return;think=true;const id=gid;$('st').textContent='La computadora está pensando…';
 setTimeout(()=>{if(id!=gid)return;const bm=botPick();think=false;if(bm&&!over&&turn==bot)play(bm.i,bm.m,'q')},400)}
 function toFEN(){let r='';for(let y=0;y<8;y++){let e=0;for(let f=0;f<8;f++){const q=B[y*8+f];if(!q)e++;else{if(e){r+=e;e=0}r+=q[0]=='w'?q[1].toUpperCase():q[1]}}if(e)r+=e;if(y<7)r+='/'}
@@ -313,13 +561,13 @@ if(c=='brilliant')return 'Sacrificio de material que mantiene la ventaja.';if(c=
 if(c=='miss')return 'No aprovechaste el error del rival.';
 if((c=='mistake'||c=='blunder')&&R.qsc-R.e0<=-250)return `Pierdes unos ${Math.round((R.e0-R.qsc)/100)} peones de material.`;
 return {best:'Es lo que recomienda el motor.',excellent:'Casi tan buena como la mejor.',good:'Correcta, aunque había algo mejor.',inaccuracy:'Había una opción algo mejor.',mistake:'Cedes una ventaja importante.',blunder:'Cambia el rumbo de la partida.'}[c]||''}
-function exploreHTML(k){if(fen0||vr!='std')return '';const s=hist.slice(0,k).map(h=>h.u),seen={},out=[];
-for(const[n,l]of BOOK){const a=l.split(' ');if(a.length<=s.length)continue;let ok=true;for(let q=0;q<s.length;q++)if(a[q]!=s[q]){ok=false;break}
-if(!ok||seen[a[s.length]])continue;seen[a[s.length]]=1;const u=a[s.length];let sn=u;
-for(let i=0;i<64&&sn==u;i++)for(const m of legal(i))if(sqn(i)+sqn(m.to)==u.slice(0,4)){sn=san(i,m,u[4]||'q');break}
-out.push(`<span>${typeof fig=='function'?fig(sn):sn} <small>${n}</small></span>`)}
-return out.length?'<b>📖 Teoría:</b> '+out.slice(0,5).join(' · '):''}
-function topLines(){const c=turn,o=c=='w'?'b':'w',se=ep,ms=[];
+function exploreHTML(k){if(fen0||vr!='std'||storm)return '';bookBuild();const n=hist.length,h=bookH(k>=n?finalPos():hist[k]);
+if(k>0&&!BK.set.has(h))return '';const nx=BK.next.get(h);if(!nx)return '';const out=[];
+for(const[u,h2]of nx){if(out.length>=5)break;let sn=u;const f='abcdefgh'.indexOf(u[0])+(8-u[1])*8,t='abcdefgh'.indexOf(u[2])+(8-u[3])*8;
+for(const m of legal(f))if(m.to==t){sn=san(f,m,'q');break}
+out.push(`<span>${typeof fig=='function'?fig(sn):sn} <small>${BK.name.get(h2)||''}</small></span>`)}
+return out.length?'<b>📖 Teoría:</b> '+out.join(' · '):''}
+function topLinesOld(){const c=turn,o=c=='w'?'b':'w',se=ep,ms=[];
 for(let i=0;i<64;i++)if(B[i]&&B[i][0]==c)for(const m of legal(i))ms.push({i,m,s:B[m.to]?V[B[m.to][1]]*10-V[B[i][1]]+1000:m.pr?900:0});
 ms.sort((a,b)=>b.s-a.s);ep=-1;const top=[];let a3=-1e5;
 for(const r of ms){const nb=apply(B,r.i,r.m,'q'),sc=-ab(nb,o,D,-1e5,-a3,1);if(top.length<3||sc>a3){top.push({r,s:sc,nb});top.sort((x,y)=>y.s-x.s);if(top.length>3)top.pop();if(top.length==3)a3=top[2].s}}
@@ -327,6 +575,10 @@ ep=se;
 return top.map(t=>{const sn=san(t.r.i,t.r.m,'q'),sv=[B,turn];B=t.nb;turn=o;ep=-1;let bs=-1e9,br=null;
 for(let i=0;i<64;i++)if(B[i]&&B[i][0]==o)for(const m of legal(i)){const sc=-ab(apply(B,i,m,'q'),c,D-1,-1e5,1e5,2);if(sc>bs){bs=sc;br=[i,m]}}
 const rp=br?san(br[0],br[1],'q'):'';B=sv[0];turn=sv[1];ep=se;return {san:sn,ev:c=='w'?t.s:-t.s,reply:rp}})}
+function topLines(){if(v960||storm||vr!='std')return topLinesOld();EN.load(B,turn,cr,ep);const q=AD[D]||AD[3],c=turn;
+return EN.top(3,q.d,q.t*1.5).map(t=>{const bm=legal(t.f).find(x=>x.to==t.t),sn=bm?san(t.f,bm,'q'):'?';let rp='';
+if(t.rep&&bm){const sv=[B,turn,cr,ep];B=apply(B,t.f,bm,'q');turn=turn=='w'?'b':'w';ep=-1;const rm=legal(t.rep.f).find(x=>x.to==t.rep.t);rp=rm?san(t.rep.f,rm,'q'):'';[B,turn,cr,ep]=sv}
+return{san:sn,ev:c=='w'?cv(t.s):-cv(t.s),reply:rp}})}
 /* ===== EN LÍNEA (P2P sin servidor) ===== */
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let net=null,rcv=false,myName='Jugador',forced960=null,last960=null;
